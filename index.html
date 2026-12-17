@@ -69,6 +69,45 @@ const FRUIT=[
   {k:'cherry',pts:100,w:5},{k:'melon',pts:200,w:4},{k:'grape',pts:300,w:3},
   {k:'super',pts:50,w:3},{k:'life',pts:100,w:1}];
 const FONT='"Press Start 2P", ui-monospace, monospace';
+
+// ---------- tuning: every difficulty number lives here ----------
+// [a,b] pairs go from a at wave 1 to b at wave 1+rampWaves, then stay at b.
+// [cycle1,cycle2,...] lists pick by how many times the 5-wave cycle has repeated.
+const TUNE={
+  rampWaves:8,
+  shiftEvery:[3.6,1.6],shiftJitter:1,     // seconds between row/column slides
+  mergeSeek:[.3,.65],                     // chance a slide is chosen because it makes a merge
+  maxGiants:3,                            // super spirits plus merges in progress, at once
+  diveEvery:[2.8,1.2],diveJitter:1.2,     // seconds between dives
+  doubleDiveFrom:4,doubleDiveChance:.4,   // two divers at once
+  diveShots:[1,2],                        // shots each diver fires (rounded)
+  diveSpeed:150,diveSpeedPerWave:12,
+  fireEvery:[1.6,.6],fireJitter:.8,       // seconds between formation shots
+  shotSpeed:170,shotSpeedPerWave:8,
+  beamEvery:[8,5],beamJitter:3,           // seconds between super spirit tractor-beam runs
+  giantFireEvery:[2,1],giantFireJitter:1.2,
+  giantShotSpeed:190,giantShotSpeedPerWave:6,
+  giantHp:8,giantHpPerWave:2,
+  march:16,marchPerWave:3,marchEndRush:46,// px/s; end rush is added as the wave thins out
+  drop:5,dropPerWave:.5,                  // px stepped down at each edge
+  mushrooms:14,mushroomsPerWave:1,mushroomsMax:20,
+  mushroomRefill:[1,.5,0],                // share of missing mushrooms that grow back: cycle 1, 2, 3+
+  baseColors:[4,3],                       // spirit colors: cycle 1, then 2+
+  rushColors:2,                           // colors on merge rush waves
+  bosses:[2,3],                           // super spirits that start a boss wave: cycle 1, then 2+
+  mergeStopBonus:500,                     // per merge broken up, paid at wave clear
+  clearSupers:1,                          // super pellets for clearing a wave
+  extraLifeEvery:10000,
+  fruitEvery:[8,13]                       // seconds between bonus drops (random in range)
+};
+// The 5-wave cycle. It repeats, harder each time. X = a spirit starts in that slot.
+const WAVES=[
+  {name:'WARM-UP',shape:['XXXXXXX','XXXXXXX','XXXXXXX','XXXXXXX','XXXXXXX']},
+  {name:'DIAMOND',shape:['..XXX..','.XXXXX.','XXXXXXX','.XXXXX.','..XXX..']},
+  {name:'MERGE RUSH',rush:true,shape:['XXXXXXX','XXXXXXX','XXXXXXX','XXXXXXX','XXXXXXX']},
+  {name:'SWOOP-IN',swoop:true,shape:['XXXXXXX','.XXXXX.','XXXXXXX','.XXXXX.','XXXXXXX']},
+  {name:'BOSS',boss:true,shape:['.......','.......','.......','.X.X.X.','X.X.X.X']}
+];
 const rnd=(a,b)=>a+Math.random()*(b-a), ri=n=>Math.floor(Math.random()*n);
 const dist=(a,b,c,d)=>Math.hypot(a-c,b-d);
 
@@ -148,39 +187,61 @@ stars=Array.from({length:70},()=>({x:rnd(0,W),y:rnd(0,H),z:rnd(.2,1)}));
 mush=[];
 
 function resetAll(){
-  G={state:'title',t:0,score:0,lives:3,wave:1,supers:2,beatT:0,beatI:0,diveT:3,giantT:8,fruitT:7,shiftT:4,fireT:2,msg:'',invaded:false,newHi:false};
+  G={state:'title',t:0,score:0,lives:3,wave:1,supers:2,beatT:0,beatI:0,diveT:3,giantT:8,fruitT:7,shiftT:4,fireT:2,msg:'',sub:'',invaded:false,newHi:false,stopped:0,stoppedTotal:0,danger:0,waveTotal:1};
   P={x:W/2,y:PY,state:'alive',inv:0,cool:0,mouth:0,suck:0,rt:0};
   grid=[];spirits=[];giants=[];merges=[];shots=[];eshots=[];parts=[];pops=[];fruits=[];
 }
 function newWave(){
   grid=[];spirits=[];giants=[];merges=[];shots=[];eshots=[];fruits=[];
+  const wt=waveType(),cyc=cycle();
+  const nColors=wt.rush?TUNE.rushColors:byCycle(TUNE.baseColors);
+  const pal=[0,1,2,3].sort(()=>Math.random()-.5).slice(0,nColors);
+  F={x:(W-COLS*CELL)/2,y:wt.swoop?52:-ROWS*CELL,ty:52,dir:1,rowOff:Array(ROWS).fill(0),colOff:Array(COLS).fill(0),check:false};
   for(let r=0;r<ROWS;r++){
-    const row=[];grid.push(row);
+    grid.push(Array(COLS).fill(null));
+    let k=0;
     for(let c=0;c<COLS;c++){
+      if(wt.shape[r][c]!=='X')continue;
       let col,n=0;
-      do{col=ri(4);n++}while(n<20&&r>0&&c>0&&row[c-1].color===col&&grid[r-1][c].color===col&&grid[r-1][c-1].color===col);
-      const s={kind:'s',color:col,state:'home',r,c,x:0,y:0,t:rnd(0,6),flash:0};
-      row.push(s);spirits.push(s);
+      const same=(rr,cc)=>{const t=rr>=0&&cc>=0&&grid[rr][cc];return t&&t.kind==='s'&&t.color===col};
+      do{col=pal[ri(pal.length)];n++}while(n<20&&same(r,c-1)&&same(r-1,c)&&same(r-1,c-1));
+      const s={kind:'s',color:col,state:'home',r,c,x:-99,y:-99,t:rnd(0,6),flash:0};
+      if(wt.swoop){s.state='enter';s.et=-(r*1.1+k*.13);s.side=r%2?1:-1}
+      k++;grid[r][c]=s;spirits.push(s);
     }
   }
-  F={x:(W-COLS*CELL)/2,y:-ROWS*CELL,ty:52,dir:1,rowOff:Array(ROWS).fill(0),colOff:Array(COLS).fill(0),check:false};
-  const w=G.wave;
-  G.diveT=3;G.giantT=7;G.fruitT=6;G.shiftT=3.5;G.fireT=2;
-  // fresh mushrooms
-  const want=14+Math.min(6,w);
+  if(wt.boss){
+    const n=byCycle(TUNE.bosses),anchors=n>=3?[0,2,5]:[1,4];
+    anchors.slice(0,n).forEach(c=>makeGiant(pal[ri(pal.length)],0,c));
+  }
+  G.waveTotal=spirits.length+giants.length*4;
+  // mushrooms: fully regrown the first time through the cycle, then less
+  const target=Math.min(TUNE.mushroomsMax,TUNE.mushrooms+TUNE.mushroomsPerWave*G.wave);
+  const want=mush.length+Math.round(Math.max(0,target-mush.length)*byCycle(TUNE.mushroomRefill));
   let guard=0;
   while(mush.length<want&&guard++<400){
     const x=20+ri(17)*20,y=380+ri(8)*18;
     if(mush.some(m=>Math.abs(m.x-x)<22&&Math.abs(m.y-y)<20))continue;
     mush.push({x,y,hp:4});
   }
-  G.msg='WAVE '+w;G.msgT=2;
+  G.diveT=wt.swoop?6:3;G.giantT=wt.boss?5:7;G.fruitT=6;G.shiftT=wt.swoop?6:3.5;G.fireT=2;G.stopped=0;G.danger=0;
+  G.msg='WAVE '+G.wave;G.sub=wt.name;G.msgT=2.6;
+}
+function makeGiant(color,r,c){
+  const hp=TUNE.giantHp+G.wave*TUNE.giantHpPerWave;
+  const g={kind:'g',color,r,c,hp,max:hp,state:'home',x:0,y:0,t:0,flash:0,fireT:rnd(1.5,3)};
+  grid[r][c]=grid[r][c+1]=grid[r+1][c]=grid[r+1][c+1]=g;
+  const h=gHome(g);g.x=h.x;g.y=h.y;
+  giants.push(g);return g;
 }
 function startGame(){
   Snd.init();resetAll();mush=[];G.state='play';newWave();Snd.start();
 }
-const total=()=>ROWS*COLS;
-const diff=()=>Math.min(1,(G.wave-1)/8);
+const diff=()=>Math.min(1,(G.wave-1)/TUNE.rampWaves);
+const T=k=>{const v=TUNE[k];return v[0]+(v[1]-v[0])*diff()};
+const cycle=()=>Math.floor((G.wave-1)/WAVES.length);
+const waveType=()=>WAVES[(G.wave-1)%WAVES.length];
+const byCycle=list=>list[Math.min(cycle(),list.length-1)];
 
 function slot(r,c){return{x:F.x+c*CELL+CELL/2+F.rowOff[r],y:F.y+r*CELL+CELL/2+F.colOff[c]}}
 function gHome(g){const a=slot(g.r,g.c),b=slot(g.r+1,g.c+1);return{x:(a.x+b.x)/2,y:(a.y+b.y)/2}}
@@ -252,7 +313,7 @@ function burst(x,y,color,n=14,sp=160){
 function popText(x,y,text,color='#fff'){pops.push({x,y,text,color,life:1.1})}
 function addScore(n){
   const before=G.score;G.score+=n;
-  if(Math.floor(before/10000)<Math.floor(G.score/10000)&&G.lives<6){G.lives++;Snd.oneup();popText(P.x,P.y-30,'1UP','#5ef2c2')}
+  if(Math.floor(before/TUNE.extraLifeEvery)<Math.floor(G.score/TUNE.extraLifeEvery)&&G.lives<6){G.lives++;Snd.oneup();popText(P.x,P.y-30,'1UP','#5ef2c2')}
 }
 
 // ---------- update ----------
@@ -271,7 +332,7 @@ function update(dt){
   updateShots(dt);
   updateFruit(dt);
   // wave clear
-  if(spirits.length===0&&giants.length===0&&merges.length===0&&G.clearT===undefined){G.clearT=2.2;Snd.clear();G.msg='WAVE CLEAR!';G.msgT=2;G.supers++}
+  if(spirits.length===0&&giants.length===0&&merges.length===0&&G.clearT===undefined){G.clearT=3.4;Snd.clear();G.msgT=0;G.bonus=G.stopped*TUNE.mergeStopBonus;addScore(G.bonus);G.supers=Math.min(9,G.supers+TUNE.clearSupers);eshots=[]}
   if(G.clearT!==undefined){G.clearT-=dt;if(G.clearT<=0){G.clearT=undefined;G.wave++;newWave()}}
 }
 function updateParts(dt){
@@ -330,14 +391,15 @@ function updateFormation(dt){
   // slide in from top at wave start
   if(F.y<F.ty){F.y=Math.min(F.ty,F.y+160*dt);return}
   const alive=spirits.length+giants.length*4;
-  const frac=1-alive/total();
-  const speed=16+G.wave*3+frac*46;
+  const frac=Math.max(0,1-alive/G.waveTotal);
+  const speed=TUNE.march+G.wave*TUNE.marchPerWave+frac*TUNE.marchEndRush;
   const o=occupied();
   if(o.maxC>=0){
     F.x+=F.dir*speed*dt;
     const L=F.x+o.minC*CELL,R=F.x+(o.maxC+1)*CELL;
-    if((R>W-6&&F.dir>0)||(L<6&&F.dir<0)){F.dir*=-1;F.y+=5+G.wave*.5}
+    if((R>W-6&&F.dir>0)||(L<6&&F.dir<0)){F.dir*=-1;F.y+=TUNE.drop+G.wave*TUNE.dropPerWave}
     const bottom=F.y+(o.maxR+1)*CELL;
+    G.danger=Math.max(0,Math.min(1,(bottom-240)/(LIMIT-240)));
     // formation eats mushrooms it reaches
     for(const m of mush)if(m.y<bottom&&m.x>L&&m.x<R){m.hp=0;burst(m.x,m.y,'#ff8fd0',6,80)}
     if(bottom>LIMIT&&P.state==='alive'){G.invaded=true;G.lives=0;killPlayer()}
@@ -354,9 +416,10 @@ function updateFormation(dt){
   if(!moving&&F.check){F.check=false;checkMerges()}
   // shift rows/columns
   G.shiftT-=dt;
-  if(G.shiftT<=0&&!moving){G.shiftT=Math.max(1.4,3.6-diff()*2)+rnd(0,1);doShift()}
+  if(G.shiftT<=0&&!moving){G.shiftT=T('shiftEvery')+rnd(0,TUNE.shiftJitter);doShift()}
 }
-function blocked(cell){return cell&&(cell.kind==='g'||cell.state==='merge')}
+function blocked(cell){return cell&&(cell.kind==='g'||cell.state==='merge'||cell.state==='enter')}
+const roomForGiant=()=>giants.length+merges.length<TUNE.maxGiants;
 function shiftOptions(){
   const o=[];
   for(let r=0;r<ROWS;r++){const row=grid[r];if(!row.some(blocked)&&row.some(x=>x))o.push({t:'r',i:r,d:1},{t:'r',i:r,d:-1})}
@@ -375,7 +438,7 @@ function doShift(){
   const opts=shiftOptions();if(!opts.length)return;
   let o=null;
   // spirits like to team up: sometimes they choose a shuffle that fuses four of a color
-  if(Math.random()<.3+diff()*.35){const good=opts.filter(makesMerge);if(good.length)o=good[ri(good.length)]}
+  if(roomForGiant()&&Math.random()<T('mergeSeek')){const good=opts.filter(makesMerge);if(good.length)o=good[ri(good.length)]}
   if(!o)o=opts[ri(opts.length)];
   if(o.t==='r'){
     const row=grid[o.i];
@@ -394,7 +457,7 @@ function checkMerges(){
   for(let r=0;r<ROWS-1;r++)for(let c=0;c<COLS-1;c++){
     const q=[grid[r][c],grid[r][c+1],grid[r+1][c],grid[r+1][c+1]];
     const a=q[0];
-    if(q.every(s=>s&&s.kind==='s'&&s.state==='home'&&s.color===a.color)){
+    if(roomForGiant()&&q.every(s=>s&&s.kind==='s'&&s.state==='home'&&s.color===a.color)){
       q.forEach(s=>s.state='merge');
       merges.push({r,c,color:a.color,t:0,q});Snd.merge();
     }
@@ -403,15 +466,18 @@ function checkMerges(){
 function updateMerges(dt){
   for(const m of merges){
     m.t+=dt;
-    if(m.q.some(s=>s.dead)){m.done=true;m.q.forEach(s=>{if(!s.dead)s.state='home'});continue}
+    if(m.q.some(s=>s.dead)){
+      m.done=true;m.q.forEach(s=>{if(!s.dead)s.state='home'});
+      G.stopped++;G.stoppedTotal++;
+      const a=slot(m.r,m.c),b=slot(m.r+1,m.c+1);
+      popText((a.x+b.x)/2,(a.y+b.y)/2-30,'MERGE STOPPED!','#5ef2c2');Snd.notes([880,660,1320],'square',.05,.1,.08);
+      continue;
+    }
     if(m.t>=1.1){
       m.done=true;
-      const g={kind:'g',color:m.color,r:m.r,c:m.c,hp:8+G.wave*2,max:8+G.wave*2,state:'home',x:0,y:0,t:0,flash:0,fireT:rnd(1.5,3)};
-      const h=gHome(g);g.x=h.x;g.y=h.y;
       m.q.forEach(s=>{s.dead=true});
       spirits=spirits.filter(s=>!s.dead);
-      grid[m.r][m.c]=grid[m.r][m.c+1]=grid[m.r+1][m.c]=grid[m.r+1][m.c+1]=g;
-      giants.push(g);
+      const g=makeGiant(m.color,m.r,m.c);
       burst(g.x,g.y,COLORS[g.color].c,30,200);burst(g.x,g.y,'#fff',10,120);
       popText(g.x,g.y-40,'SUPER SPIRIT!',COLORS[g.color].l);Snd.giant();
     }
@@ -421,40 +487,49 @@ function updateMerges(dt){
 function updateSpirits(dt){
   G.diveT-=dt;
   if(G.diveT<=0&&P.state==='alive'&&F.y>=F.ty){
-    G.diveT=Math.max(.9,2.8-diff()*1.6)+rnd(0,1.2);
+    G.diveT=T('diveEvery')+rnd(0,TUNE.diveJitter);
     const homes=spirits.filter(s=>s.state==='home');
     if(homes.length){
-      const n=G.wave>3&&Math.random()<.4?2:1;
+      const n=G.wave>=TUNE.doubleDiveFrom&&Math.random()<TUNE.doubleDiveChance?2:1;
       for(let i=0;i<n&&homes.length;i++){
         const s=homes.splice(ri(homes.length),1)[0];
-        s.state='dive';s.dt=0;s.vy=-90;s.tx=P.x;s.fire=1+(G.wave>2?1:0);s.fy=s.y+70;s.wob=rnd(2.5,4.5)*(Math.random()<.5?-1:1);
+        s.state='dive';s.dt=0;s.vy=-90;s.tx=P.x;s.fire=Math.round(T('diveShots'));s.fy=s.y+70;s.wob=rnd(2.5,4.5)*(Math.random()<.5?-1:1);
         Snd.tone('sawtooth',900,300,.35,.05);
       }
     }
   }
   G.fireT-=dt;
   if(G.fireT<=0&&P.state==='alive'){
-    G.fireT=Math.max(.5,1.6-diff())+rnd(0,.8);
+    G.fireT=T('fireEvery')+rnd(0,TUNE.fireJitter);
     // a home spirit near the player fires
     const homes=spirits.filter(s=>s.state==='home');
     if(homes.length){
       homes.sort((a,b)=>Math.abs(a.x-P.x)-Math.abs(b.x-P.x));
       const s=homes[ri(Math.min(3,homes.length))];
-      eshots.push({x:s.x,y:s.y+12,vx:0,vy:170+G.wave*8,color:s.color});Snd.shoot();
+      eshots.push({x:s.x,y:s.y+12,vx:0,vy:TUNE.shotSpeed+G.wave*TUNE.shotSpeedPerWave,color:s.color});Snd.shoot();
     }
   }
-  const dvy=150+G.wave*12;
+  const dvy=TUNE.diveSpeed+G.wave*TUNE.diveSpeedPerWave;
   for(const s of spirits){
     s.t+=dt;s.flash=Math.max(0,s.flash-dt);
     const p=slot(s.r,s.c);
     if(s.state==='home'||s.state==='merge'){s.x=p.x;s.y=p.y}
+    else if(s.state==='enter'){
+      // swoop in on a curve from the side, then settle into its slot
+      s.et+=dt;
+      if(s.et<0){s.x=-99;s.y=-99;continue}
+      const u=Math.min(1,s.et/1.9),x0=s.side<0?-30:W+30,cx=s.side<0?W*.9:W*.1;
+      const a=(1-u)*(1-u),b=2*u*(1-u),c=u*u;
+      s.x=a*x0+b*cx+c*p.x;s.y=a*430+b*260+c*p.y;
+      if(u>=1){s.state='home';F.check=true}
+    }
     else if(s.state==='dive'){
       s.dt+=dt;s.vy=Math.min(dvy,s.vy+260*dt);
       s.tx+=(P.x-s.tx)*.6*dt;
       s.x+=(s.tx-s.x)*.9*dt+Math.sin(s.dt*s.wob)*90*dt;
       s.x=Math.max(10,Math.min(W-10,s.x));
       s.y+=s.vy*dt;
-      if(s.fire>0&&s.y>s.fy&&s.y<PY-90){s.fire--;s.fy+=90;eshots.push({x:s.x,y:s.y+10,vx:(P.x-s.x)*.25,vy:220+G.wave*8,color:s.color});Snd.shoot()}
+      if(s.fire>0&&s.y>s.fy&&s.y<PY-90){s.fire--;s.fy+=90;eshots.push({x:s.x,y:s.y+10,vx:(P.x-s.x)*.25,vy:TUNE.shotSpeed+50+G.wave*TUNE.shotSpeedPerWave,color:s.color});Snd.shoot()}
       if(P.state==='alive'&&P.inv<=0&&dist(s.x,s.y,P.x,P.y)<22){killSpirit(s,false);killPlayer()}
       if(s.y>H+24){s.state='ret';s.y=-24}
     }else if(s.state==='ret'){
@@ -466,7 +541,7 @@ function updateSpirits(dt){
 function killSpirit(s,award=true){
   if(s.dead)return;
   s.dead=true;grid[s.r][s.c]=null;
-  const pts=s.state==='home'?50:s.state==='merge'?150:100;
+  const pts=s.state==='home'?50:s.state==='merge'?150:s.state==='enter'?150:100;
   if(award){addScore(pts);popText(s.x,s.y-14,String(pts),COLORS[s.color].l)}
   burst(s.x,s.y,COLORS[s.color].c,16,170);Snd.pop();
 }
@@ -485,7 +560,7 @@ function updateGiants(dt){
   if(G.giantT<=0&&!active&&P.state==='alive'){
     const homes=giants.filter(g=>g.state==='home');
     if(homes.length){const g=homes[ri(homes.length)];g.state='descend';g.tx=P.x;Snd.tone('sawtooth',300,80,.8,.12)}
-    G.giantT=Math.max(4,8-diff()*3)+rnd(0,3);
+    G.giantT=T('beamEvery')+rnd(0,TUNE.beamJitter);
   }
   for(const g of giants){
     g.t+=dt;g.flash=Math.max(0,g.flash-dt);
@@ -493,8 +568,8 @@ function updateGiants(dt){
     if(g.state==='home'){
       g.x=h.x;g.y=h.y;g.fireT-=dt;
       if(g.fireT<=0&&P.state==='alive'){
-        g.fireT=rnd(2,3.2)-diff();
-        for(const vx of[-70,0,70])eshots.push({x:g.x,y:g.y+30,vx,vy:190+G.wave*6,color:g.color});
+        g.fireT=T('giantFireEvery')+rnd(0,TUNE.giantFireJitter);
+        for(const vx of[-70,0,70])eshots.push({x:g.x,y:g.y+30,vx,vy:TUNE.giantShotSpeed+G.wave*TUNE.giantShotSpeedPerWave,color:g.color});
         Snd.tone('square',180,90,.2,.1);
       }
     }else if(g.state==='descend'){
@@ -562,7 +637,7 @@ function pickFruit(){
 function updateFruit(dt){
   G.fruitT-=dt;
   if(G.fruitT<=0){
-    G.fruitT=rnd(8,13);
+    G.fruitT=rnd(...TUNE.fruitEvery);
     const f=pickFruit();
     fruits.push({...f,x:rnd(30,W-30),y:24,vx:(Math.random()<.5?-1:1)*rnd(50,80),vy:60,t:0,bump:0});Snd.fruit();
   }
@@ -709,6 +784,7 @@ function draw(){
   }
   // spirits
   for(const s of spirits){
+    if(s.state==='enter'&&s.et<0)continue;
     let x=s.x,y=s.y;
     if(s.state==='merge'){const m=merges.find(m=>m.q.includes(s));const k=m?m.t/1.1:0;x+=rnd(-1,1)*(1+k*4);y+=rnd(-1,1)*(1+k*4);
       if(m){const cx=(slot(m.r,m.c).x+slot(m.r+1,m.c+1).x)/2,cy=(slot(m.r,m.c).y+slot(m.r+1,m.c+1).y)/2;x+=(cx-x)*k*.6;y+=(cy-y)*k*.6}}
@@ -743,7 +819,15 @@ function draw(){
   }
   drawParts();
   drawHUD();
-  if(G.msgT>0)txt(G.msg,W/2,300,16,'#fff');
+  if(G.msgT>0){txt(G.msg,W/2,290,16,'#fff');if(G.sub)txt(G.sub,W/2,320,11,'#ffd166')}
+  if(G.clearT!==undefined&&G.state==='play'){
+    txt('WAVE CLEAR!',W/2,250,16,'#5ef2c2');
+    txt('MERGES STOPPED',W/2,292,9,'#c9b8ff');
+    txt(G.stopped+' x '+TUNE.mergeStopBonus+' = '+G.bonus,W/2,314,11,G.bonus?'#ffd166':'#fff');
+    txt('+'+TUNE.clearSupers+' SUPER PELLET',W/2,346,9,'#5ef2c2');
+    const nx=WAVES[G.wave%WAVES.length];
+    if(G.clearT<1.8)txt('NEXT: '+nx.name,W/2,388,9,'#fff');
+  }
   if(G.state==='pause'){overlay();txt('PAUSED',W/2,290,20,'#ffd166');txt('PRESS P OR TAP',W/2,330,9,'#fff')}
   if(G.state==='over')drawOver();
 }
@@ -757,6 +841,10 @@ function drawHUD(){
   txt('SCORE',12,12,7,'#ff4fa3','left');txt(String(G.score).padStart(6,'0'),12,25,9,'#fff','left');
   txt('HIGH',W/2,12,7,'#ff4fa3');txt(String(Math.max(hi,G.score)).padStart(6,'0'),W/2,25,9,'#fff');
   txt('WAVE',W-12,12,7,'#ff4fa3','right');txt(String(G.wave),W-12,25,9,'#fff','right');
+  // invasion meter down the left edge: fills as the spirits get close to landing
+  const top=40,len=LIMIT-top,d=G.danger;
+  ctx.fillStyle='#ffffff14';ctx.fillRect(2,top,4,len);
+  if(!(d>.8&&Math.floor(G.t*6)%2)){ctx.fillStyle=d<.5?'#5ef2c2':d<.8?'#ffd166':'#ff5a6e';ctx.fillRect(2,top,4,len*d)}
   for(let i=0;i<Math.min(G.lives,6);i++)drawChompa(16+i*22,H-14,0,0,.55);
   txt('SUPER',W-62,H-14,7,'#5ef2c2','right');
   txt('x'+G.supers,W-56,H-14,9,'#fff','left');
@@ -767,8 +855,9 @@ function drawOver(){
   txt('GAME OVER',W/2,250,22,'#ff5a6e');
   if(G.invaded)txt('THE SPIRITS LANDED!',W/2,288,9,'#ffd166');
   txt('SCORE '+G.score,W/2,322,11,'#fff');
-  if(G.newHi&&Math.floor(G.t*3)%2===0)txt('NEW HIGH SCORE!',W/2,352,11,'#5ef2c2');
-  if(G.t>1.2&&Math.floor(G.t*2)%2===0)txt(touchish?'TAP TO PLAY AGAIN':'PRESS SPACE',W/2,410,10,'#fff');
+  txt('REACHED WAVE '+G.wave+'   MERGES STOPPED '+G.stoppedTotal,W/2,344,7,'#c9b8ff');
+  if(G.newHi&&Math.floor(G.t*3)%2===0)txt('NEW HIGH SCORE!',W/2,372,11,'#5ef2c2');
+  if(G.t>1.2&&Math.floor(G.t*2)%2===0)txt(touchish?'TAP TO PLAY AGAIN':'PRESS SPACE',W/2,420,10,'#fff');
 }
 const touchish=matchMedia('(pointer:coarse)').matches;
 function drawTitle(){
