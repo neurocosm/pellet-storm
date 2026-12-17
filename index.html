@@ -69,6 +69,8 @@ const FRUIT=[
   {k:'cherry',pts:100,w:5},{k:'melon',pts:200,w:4},{k:'grape',pts:300,w:3},
   {k:'super',pts:50,w:3},{k:'life',pts:100,w:1}];
 const FONT='"Press Start 2P", ui-monospace, monospace';
+// Filled in at deploy time as v1.mmddyyyy.hhmm (US Eastern time of the latest commit)
+const VERSION='__VERSION__'.startsWith('__')?'v1.dev':'__VERSION__';
 
 // ---------- tuning: every difficulty number lives here ----------
 // [a,b] pairs go from a at wave 1 to b at wave 1+rampWaves, then stay at b.
@@ -921,7 +923,8 @@ function drawTitle(){
   if(Math.floor(t*2)%2===0)txt(touchish?'TAP TO START':'PRESS SPACE',W/2,500,12,'#fff');
   txt(touchish?'DRAG TO MOVE  HOLD TO FIRE':'ARROWS MOVE  SPACE FIRES',W/2,536,7,'#c9b8ff');
   txt(touchish?'SUPER BUTTON FOR BIG SHOTS':'UP OR Z FOR SUPER PELLETS',W/2,552,7,'#c9b8ff');
-  txt('HIGH SCORE '+String(hi).padStart(6,'0'),W/2,600,9,'#ffd166');
+  txt('HIGH SCORE '+String(hi).padStart(6,'0'),W/2,596,9,'#ffd166');
+  txt(VERSION,W/2,626,7,'#8a7ab8');
 }
 
 // ---------- loop ----------

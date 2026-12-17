@@ -87,5 +87,10 @@ It then opens full screen and works offline.
 | `icon-*.png` | App icons |
 | `.github/workflows/pages.yml` | Publishes the game to GitHub Pages on every push to `main` |
 
-When you change the game, bump `V` in `sw.js` (for example `pellet-storm-v2`) so
-installed copies pick up the new version.
+## Versions
+
+Each deploy stamps a version shown at the bottom of the start screen, in the
+form `v1.mmddyyyy.hhmm`: the date and 24-hour time of the latest commit in US
+Eastern time (for example `v1.12172026.2155`). The same stamp names the offline
+cache in `sw.js`, so installed copies pick up each new release by themselves.
+Opened straight from the files, without a deploy, the game shows `v1.dev`.

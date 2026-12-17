@@ -22,10 +22,13 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - name: Collect the game files
+      - name: Collect the game files and stamp the version
         run: |
           mkdir site
           cp index.html manifest.webmanifest sw.js icon-*.png site/
+          VERSION="v1.$(TZ=America/New_York git log -1 --format=%cd --date=format-local:%m%d%Y.%H%M)"
+          echo "Version: $VERSION"
+          sed -i "s/__VERSION__/$VERSION/g" site/index.html site/sw.js
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
