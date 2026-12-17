@@ -30,6 +30,20 @@ and no libraries.
 - The thin bar down the left edge is the **invasion meter**: it fills as the spirits get close to
   landing, and flashes red when they are nearly there.
 
+### The spirits
+
+| Kind | Starts in | Points | Habit |
+|---|---|---|---|
+| Crowned (spiky star with a crown) | top row | 80 | Shoots the most |
+| Flame (teardrop) | rows 2–3 | 50 | All-rounder |
+| Jelly (bell with tentacles) | rows 4–5 | 30 | Dives the most |
+
+Points double when a spirit is diving or swooping in, and triple if you hit
+one while it is merging. Spirits keep their kind as rows and columns slide,
+so the kinds mix as the wave goes on. Merging only cares about **color**;
+the super spirit takes the shape of whichever kind made up most of its four.
+A crowned super spirit is 50% tougher, and boss waves start with crowned ones.
+
 ### The waves
 
 The game runs in a 5-wave cycle that repeats, harder each time:
