@@ -196,7 +196,7 @@ mush=[];
 
 function resetAll(){
   G={state:'title',t:0,score:0,lives:3,wave:1,supers:2,beatT:0,beatI:0,diveT:3,giantT:8,fruitT:7,shiftT:4,fireT:2,msg:'',sub:'',invaded:false,newHi:false,stopped:0,stoppedTotal:0,danger:0,waveTotal:1};
-  P={x:W/2,y:PY,state:'alive',inv:0,cool:0,mouth:0,suck:0,rt:0};
+  P={x:W/2,y:PY,state:'alive',inv:0,cool:0,mouth:0,suck:0,rt:0,spin:0,moving:0};
   grid=[];spirits=[];giants=[];merges=[];shots=[];eshots=[];parts=[];pops=[];fruits=[];
 }
 function newWave(){
@@ -370,6 +370,10 @@ function updatePlayer(dt,pd){
   if(touchX!==null&&!mv){const d=touchX-P.x;P.x+=Math.sign(d)*Math.min(Math.abs(d),260*dt)}
   else P.x+=mv*sp*dt;
   P.x=Math.max(16,Math.min(W-16,P.x));
+  // the bowtie spins faster while moving
+  const moved=mv!==0||(touchX!==null&&Math.abs(touchX-P.x)>2);
+  P.moving+=((moved?1:0)-P.moving)*Math.min(1,dt*6);
+  P.spin+=dt*(4+P.moving*16);
   const fire=keys.Space||pad.f||pd.f||touchX!==null;
   if(fire&&P.cool<=0&&shots.filter(s=>!s.big).length<3){
     shots.push({x:P.x,y:P.y-14,vy:-480,r:3,big:false});P.cool=.2;P.mouth=1;Snd.pellet();
@@ -736,35 +740,55 @@ function drawSpirit(x,y,ci,s,t,o={}){
   ctx.stroke();
   ctx.restore();
 }
-function drawChompa(x,y,t,mouth,s=1){
+// Chomp Ball: a wind-up toy whose head is the top jaw. It lifts like a lid
+// to open the mouth upward, and a bowtie on its chin spins like a propeller.
+function drawChompBall(x,y,mouth,s=1,spin=0){
+  const R=14,L=-2,cw=Math.sqrt(R*R-L*L)-1;      // L = the lip line, cw = half its width
+  const m=Math.min(1.3,Math.max(0,mouth)),lift=m*9,sq=1-Math.min(1,m)*.5,yb=L-lift;
   ctx.save();ctx.translate(x,y);ctx.scale(s,s);
-  // thruster flame
-  const fl=6+Math.sin(t*40)*2;
-  ctx.fillStyle='#ff9f43';ctx.beginPath();ctx.moveTo(-4,11);ctx.lineTo(0,11+fl);ctx.lineTo(4,11);ctx.fill();
   // feet
-  ctx.fillStyle='#1f8f6c';
-  ctx.beginPath();ctx.ellipse(-8,11,5,3,0,0,7);ctx.ellipse(8,11,5,3,0,0,7);ctx.fill();
-  // antennae
-  ctx.strokeStyle='#2fcf9a';ctx.lineWidth=2;ctx.lineCap='round';
-  ctx.beginPath();ctx.moveTo(-5,-10);ctx.quadraticCurveTo(-9,-16,-11,-20);ctx.moveTo(5,-10);ctx.quadraticCurveTo(9,-16,11,-20);ctx.stroke();
-  glow('#ff4fa3',8);ctx.fillStyle='#ff4fa3';
-  ctx.beginPath();ctx.arc(-11,-20,2.8,0,7);ctx.arc(11,-20,2.8,0,7);ctx.fill();
-  // body
-  const gr=ctx.createRadialGradient(-4,-5,2,0,0,17);
-  gr.addColorStop(0,'#c9fff0');gr.addColorStop(.5,'#5ef2c2');gr.addColorStop(1,'#1f9f78');
-  glow('#5ef2c2',12);ctx.fillStyle=gr;ctx.beginPath();ctx.ellipse(0,0,15,12.5,0,0,7);ctx.fill();noGlow();
-  // eyes looking up
-  for(const ex of[-5.5,5.5]){
-    ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(ex,-3,4.4,0,7);ctx.fill();
-    ctx.fillStyle='#1a0f2e';ctx.beginPath();ctx.arc(ex,-4.6,2.2,0,7);ctx.fill();
-    ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(ex+.8,-5.4,.8,0,7);ctx.fill();
+  ctx.fillStyle='#1f8f6c';ctx.beginPath();ctx.ellipse(-6.5,12.5,5,3,0,0,7);ctx.ellipse(6.5,12.5,5,3,0,0,7);ctx.fill();
+  // lower body, up to the lip
+  const gr=ctx.createRadialGradient(-4,2,2,0,2,18);
+  gr.addColorStop(0,'#9dffe0');gr.addColorStop(.55,'#5ef2c2');gr.addColorStop(1,'#1f9f78');
+  glow('#5ef2c2',12);ctx.fillStyle=gr;ctx.beginPath();ctx.arc(0,0,R,Math.asin(L/R),Math.PI-Math.asin(L/R));ctx.closePath();ctx.fill();noGlow();
+  // inside of the mouth, seen when the lid is up
+  if(m>0){
+    ctx.fillStyle='#4a0a26';ctx.fillRect(-cw+.5,yb,cw*2-1,L-yb+.5);
+    ctx.fillStyle='#ff7fae';ctx.beginPath();ctx.ellipse(0,L,5,Math.min(2.5,lift*.3),0,Math.PI,0);ctx.fill();
   }
-  // cheeks
-  ctx.fillStyle='#ff8fd088';ctx.beginPath();ctx.arc(-10,3,2.2,0,7);ctx.arc(10,3,2.2,0,7);ctx.fill();
-  // mouth
-  ctx.fillStyle='#3a0a2e';
-  if(mouth>0){ctx.beginPath();ctx.ellipse(0,5.5,4.5,1.5+mouth*2.6,0,0,7);ctx.fill();ctx.fillStyle='#ff5a8a';ctx.beginPath();ctx.ellipse(0,6.5+mouth,2.4,1.2,0,0,7);ctx.fill()}
-  else{ctx.strokeStyle='#3a0a2e';ctx.lineWidth=1.6;ctx.beginPath();ctx.arc(0,4,3.6,.3,Math.PI-.3);ctx.stroke()}
+  // bottom teeth on the lip, gums under them
+  ctx.fillStyle='#ff5fa0';ctx.fillRect(-cw+.5,L+3,cw*2-1,2);
+  ctx.fillStyle='#fff';ctx.fillRect(-cw+1,L,cw*2-2,3.2);
+  ctx.fillStyle='#bdb6dc';for(let i=-cw+4;i<cw-1;i+=3.4)ctx.fillRect(i,L,.8,3.2);
+  // rosy cheeks
+  ctx.fillStyle='#ffa3cb';ctx.beginPath();ctx.ellipse(-9,L+7.5,2.6,1.5,0,0,7);ctx.ellipse(9,L+7.5,2.6,1.5,0,0,7);ctx.fill();
+  // spinning bowtie on the chin
+  ctx.save();ctx.translate(0,L+10.5);ctx.rotate(spin);
+  ctx.fillStyle='#ff4757';ctx.beginPath();
+  ctx.moveTo(-1,0);ctx.lineTo(-5,-3);ctx.lineTo(-5.4,0);ctx.lineTo(-5,3);ctx.closePath();
+  ctx.moveTo(1,0);ctx.lineTo(5,-3);ctx.lineTo(5.4,0);ctx.lineTo(5,3);ctx.closePath();ctx.fill();
+  ctx.fillStyle='#a3172a';ctx.fillRect(-1.4,-1.4,2.8,2.8);
+  ctx.restore();
+  // underside of the lid: gums, then upper teeth hanging down
+  if(m>0){
+    const u=Math.min(4,1.5+m*2.5);
+    ctx.fillStyle='#ff5fa0';ctx.fillRect(-cw+.5,yb,cw*2-1,u);
+    ctx.fillStyle='#fff';ctx.fillRect(-cw+1,yb+u-2.6,cw*2-2,2.6);
+    ctx.fillStyle='#bdb6dc';for(let i=-cw+4;i<cw-1;i+=3.4)ctx.fillRect(i,yb+u-2.6,.8,2.6);
+  }
+  // the lid (top of the head): lifts and tips back, so it looks squashed from the front
+  ctx.save();ctx.translate(0,yb);ctx.scale(1,sq);ctx.translate(0,-L);
+  const gl=ctx.createRadialGradient(-4,-8,1,0,-4,16);
+  gl.addColorStop(0,'#c9fff0');gl.addColorStop(.5,'#5ef2c2');gl.addColorStop(1,'#1f9f78');
+  glow('#5ef2c2',10);ctx.fillStyle=gl;ctx.beginPath();ctx.arc(0,0,R,Math.PI-Math.asin(L/R),Math.asin(L/R));ctx.closePath();ctx.fill();noGlow();
+  if(!m){ctx.fillStyle='#fff';ctx.fillRect(-cw+1,L-2.6,cw*2-2,2.6);ctx.fillStyle='#bdb6dc';for(let i=-cw+4;i<cw-1;i+=3.4)ctx.fillRect(i,L-2.6,.8,2.6)}
+  for(const ex of[-5.5,5.5]){
+    ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(ex,-8,4.2,0,7);ctx.fill();
+    ctx.fillStyle='#1a0f2e';ctx.beginPath();ctx.arc(ex,-9.6,2.1,0,7);ctx.fill();
+    ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(ex+.8,-10.4,.8,0,7);ctx.fill();
+  }
+  ctx.restore();
   ctx.restore();
 }
 function drawFruit(f,x,y,t){
@@ -848,7 +872,7 @@ function draw(){
   for(const f of fruits)drawFruit(f,f.x,f.y,f.t);
   // player
   if(P.state==='alive'||P.state==='captured'){
-    if(!(P.inv>0&&Math.floor(G.t*12)%2))drawChompa(P.x,P.y,G.t,P.mouth,1+(P.state==='captured'?Math.sin(G.t*30)*.08:0));
+    if(!(P.inv>0&&Math.floor(G.t*12)%2))drawChompBall(P.x,P.y,P.mouth,1+(P.state==='captured'?Math.sin(G.t*30)*.08:0),P.spin);
   }
   // shots
   for(const s of shots){
@@ -886,7 +910,7 @@ function drawHUD(){
   const top=40,len=LIMIT-top,d=G.danger;
   ctx.fillStyle='#ffffff14';ctx.fillRect(2,top,4,len);
   if(!(d>.8&&Math.floor(G.t*6)%2)){ctx.fillStyle=d<.5?'#5ef2c2':d<.8?'#ffd166':'#ff5a6e';ctx.fillRect(2,top,4,len*d)}
-  for(let i=0;i<Math.min(G.lives,6);i++)drawChompa(16+i*22,H-14,0,0,.55);
+  for(let i=0;i<Math.min(G.lives,6);i++)drawChompBall(16+i*22,H-14,0,.55,G.t*3);
   txt('SUPER',W-62,H-14,7,'#5ef2c2','right');
   txt('x'+G.supers,W-56,H-14,9,'#fff','left');
 }
@@ -908,7 +932,7 @@ function drawTitle(){
   txt('BY: BOSTONYFX',W/2,168,9,'#ffd166');
   txt('A DREAM ARCADE MASHUP',W/2,186,7,'#c9b8ff');
   // cast
-  drawChompa(70,226,t,(Math.sin(t*6)>.6)?1:0);txt('CHOMPA',104,220,9,'#5ef2c2','left');txt('THAT IS YOU',104,236,7,'#c9b8ff','left');
+  drawChompBall(70,226,Math.max(0,Math.sin(t*5))*1.1,1,t*6);txt('CHOMP BALL',104,220,9,'#5ef2c2','left');txt('THAT IS YOU',104,236,7,'#c9b8ff','left');
   const tc=Math.floor(t)%4;
   [0,1,2].forEach(k=>drawSpirit(42+k*22,288,(tc+k)%4,.68,t,{sp:k}));
   txt('SPIRITS',104,280,9,COLORS[tc].c,'left');txt('80 / 50 / 30  X2 DIVING',104,296,7,'#c9b8ff','left');
@@ -952,7 +976,7 @@ window.__icon=(size,pad)=>{
   x.fillStyle=g;x.fillRect(0,0,size,size);
   const keep=ctx;ctx=x;
   const k=size/64*(pad?.62:.85);
-  ctx.setTransform(k,0,0,k,size/2,size/2+2*k);drawChompa(0,0,0,.6);
+  ctx.setTransform(k,0,0,k,size/2,size/2+2*k);drawChompBall(0,0,.7,1,.5);
   ctx=keep;return c.toDataURL('image/png');
 };
 

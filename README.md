@@ -16,6 +16,8 @@ and no libraries.
 
 ### The rules
 
+- You are **Chomp Ball**, a set of wind-up chattering teeth with a spinning bowtie.
+  The lid pops open on every shot and opens extra wide for a super pellet. The bowtie spins faster while you move.
 - The spirits march side to side and step down. If they reach the dotted line, they land and the game is over.
 - Rows and columns of spirits slide around. When four spirits of the same color
   form a 2×2 square, they shake and fuse into a **super spirit**. Shoot one of the
